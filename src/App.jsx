@@ -6,9 +6,11 @@ import { Wizard } from "./components/Wizard.jsx";
 import { MemorySpace } from "./components/MemorySpace.jsx";
 import { ChatScreen } from "./components/ChatScreen.jsx";
 import { MOCK_PERSONA, MOCK_MEMORIES } from "./data/mockData.js";
+import { usePrivySession } from "./components/PrivyAuthRoot.jsx";
 import * as api from "./services/api.js";
 
 export default function App() {
+  const { privyLogout } = usePrivySession();
   // Start page is the Home page ("landing")
   const [screen, setScreen] = useState("landing");
   const [persona, setPersona] = useState(null);
@@ -86,9 +88,10 @@ export default function App() {
             personas={personas}
             user={user}
             onOpenAuth={() => setScreen("auth")}
-            onLogout={() => {
+            onLogout={async () => {
               localStorage.removeItem("echo_token");
               localStorage.removeItem("echo_user");
+              await Promise.allSettled([api.logout(), privyLogout()]);
               setUser(null);
               setPersonas([]);
               setScreen("landing");

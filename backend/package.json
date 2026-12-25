@@ -10,6 +10,7 @@
     "test": "vitest run --test-timeout=60000 --hook-timeout=60000 --fileParallelism=false"
   },
   "dependencies": {
+    "@privy-io/node": "^0.43.0",
     "adm-zip": "^0.6.0",
     "axios": "^1.7.9",
     "bcryptjs": "^2.4.3",

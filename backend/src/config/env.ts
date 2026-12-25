@@ -19,4 +19,7 @@ export const config = {
   voiceEngineUrl: process.env.VOICE_ENGINE_URL || "http://127.0.0.1:8000",
   uploadDir: process.env.UPLOAD_DIR || "./uploads",
   vectorStoreDir: process.env.VECTOR_STORE_DIR || "./data/vectors",
+  privyAppId: process.env.PRIVY_APP_ID || "",
+  privyAppSecret: process.env.PRIVY_APP_SECRET || "",
+  privyVerificationKey: process.env.PRIVY_VERIFICATION_KEY || "",
 };

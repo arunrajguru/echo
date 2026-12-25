@@ -4,8 +4,9 @@ import bcrypt from "bcryptjs";
 export interface IUser extends Document {
   email: string;
   password?: string;
-  authProvider: "local" | "google";
+  authProvider: "local" | "google" | "privy";
   googleId?: string;
+  privyId?: string;
   name?: string;
   isVerified: boolean;
   otpHash?: string;
@@ -28,17 +29,23 @@ const UserSchema = new Schema<IUser>(
     password: {
       type: String,
       required: function (this: any) {
-        return this.authProvider !== "google";
+        return this.authProvider === "local";
       },
       minlength: 8,
     },
     authProvider: {
       type: String,
-      enum: ["local", "google"],
+      enum: ["local", "google", "privy"],
       default: "local",
     },
     googleId: {
       type: String,
+      sparse: true,
+      index: true,
+    },
+    privyId: {
+      type: String,
+      unique: true,
       sparse: true,
       index: true,
     },
