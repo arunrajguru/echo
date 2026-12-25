@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronLeft, ChevronRight, LogIn, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, LogIn, Mail, UserPlus } from "lucide-react";
 import { Logo, Disclaimer, PrimaryButton, GhostButton } from "./shared/Basics.jsx";
+import { PrivyEmailAuth } from "./PrivyEmailAuth.jsx";
+import { IS_PRIVY_ENABLED } from "../config/privy.js";
 import * as api from "../services/api.js";
 
 // Minimal auth screen. Styled to match the existing Wizard input pattern
@@ -13,7 +15,7 @@ const inputClass =
   "echo-focus w-full mb-5 bg-transparent border rounded-lg px-4 py-3 text-sm";
 
 export function Auth({ onBack, onAuthenticated }) {
-  const [mode, setMode] = useState("login"); // "login" | "register" | "otp"
+  const [mode, setMode] = useState("login"); // "login" | "register" | "otp" | "privy"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -26,7 +28,7 @@ export function Auth({ onBack, onAuthenticated }) {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
   useEffect(() => {
-    if (!clientId || mode === "otp") return;
+    if (!clientId || mode === "otp" || mode === "privy") return;
 
     const renderGoogleBtn = () => {
       if (window.google?.accounts?.id && googleBtnRef.current) {
@@ -128,7 +130,16 @@ export function Auth({ onBack, onAuthenticated }) {
         <Disclaimer compact />
       </div>
 
-      {mode === "otp" ? (
+      {mode === "privy" && IS_PRIVY_ENABLED ? (
+        <PrivyEmailAuth
+          onBack={() => {
+            setMode("login");
+            setError("");
+            setInfoMsg("");
+          }}
+          onAuthenticated={onAuthenticated}
+        />
+      ) : mode === "otp" ? (
         <div className="max-w-sm mx-auto md:mx-0">
           <h2 className="echo-serif text-3xl mb-2">Check your email</h2>
           <p className="text-sm mb-8" style={{ color: "var(--ink-dim)" }}>
@@ -275,7 +286,7 @@ export function Auth({ onBack, onAuthenticated }) {
             </div>
           </form>
 
-          {clientId && (
+          {(IS_PRIVY_ENABLED || clientId) && (
             <>
               <div className="relative my-6 text-center">
                 <div className="absolute inset-0 flex items-center">
@@ -286,7 +297,25 @@ export function Auth({ onBack, onAuthenticated }) {
                 </span>
               </div>
 
-              <div ref={googleBtnRef} className="w-full flex justify-center mb-6 min-h-[40px]" />
+              {IS_PRIVY_ENABLED && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setInfoMsg("");
+                    setMode("privy");
+                  }}
+                  className="echo-focus w-full mb-3 border rounded-lg px-4 py-3 text-sm flex items-center justify-center gap-2 transition-colors hover:bg-white/5"
+                  style={{ borderColor: "var(--line)", color: "var(--ink)" }}
+                >
+                  <Mail size={16} />
+                  Continue with Email OTP
+                </button>
+              )}
+
+              {clientId && (
+                <div ref={googleBtnRef} className="w-full flex justify-center mb-6 min-h-[40px]" />
+              )}
             </>
           )}
 

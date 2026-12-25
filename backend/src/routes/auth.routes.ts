@@ -7,6 +7,12 @@ import { OAuth2Client } from "google-auth-library";
 import { User } from "../models/User.js";
 import { generateToken, requireAuth, AuthRequest } from "../middleware/auth.js";
 import { validateBody } from "../middleware/validate.js";
+import {
+  isPrivyConfigured,
+  verifyPrivyAccessToken,
+  PrivyConfigError,
+  PrivyVerificationError,
+} from "../services/privyAuthService.js";
 
 const router = Router();
 
@@ -26,6 +32,10 @@ const ResendOtpSchema = z.object({
 
 const GoogleAuthSchema = z.object({
   id_token: z.string().min(1, "Google ID token is required"),
+});
+
+const PrivyAuthSchema = z.object({
+  access_token: z.string().min(1, "Privy access token is required"),
 });
 
 async function sendOtpEmail(email: string, otp: string): Promise<void> {
@@ -329,6 +339,96 @@ router.post("/google", validateBody(GoogleAuthSchema), async (req: Request, res:
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to authenticate with Google" });
+  }
+});
+
+// POST /api/auth/privy
+router.post("/privy", validateBody(PrivyAuthSchema), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { access_token } = req.body;
+
+    if (!isPrivyConfigured()) {
+      res.status(500).json({ error: "Privy authentication is not configured on the server." });
+      return;
+    }
+
+    let identity;
+    try {
+      identity = await verifyPrivyAccessToken(access_token);
+    } catch (err: any) {
+      if (err instanceof PrivyConfigError) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      if (err instanceof PrivyVerificationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(401).json({ error: "Invalid or expired Privy access token" });
+      return;
+    }
+
+    const { privyUserId, email } = identity;
+
+    // 1. Check if a user is already securely bound to this Privy DID
+    let user = await User.findOne({ privyId: privyUserId });
+
+    if (!user) {
+      // 2. Otherwise check for an existing account with this verified email
+      const existingByEmail = await User.findOne({ email });
+
+      if (existingByEmail) {
+        if (existingByEmail.privyId && existingByEmail.privyId !== privyUserId) {
+          res.status(409).json({
+            error: "This email is already linked to a different Privy identity.",
+          });
+          return;
+        }
+
+        if (!existingByEmail.isVerified) {
+          res.status(409).json({
+            error: "An unverified account with this email already exists. Please complete verification or sign in with your password.",
+          });
+          return;
+        }
+
+        // Securely link Privy DID to existing verified account while preserving
+        // authProvider, password/googleId, MongoDB _id, and all user data.
+        existingByEmail.privyId = privyUserId;
+        await existingByEmail.save();
+        user = existingByEmail;
+      } else {
+        // 3. Create new Privy-authenticated user
+        user = new User({
+          email,
+          privyId: privyUserId,
+          authProvider: "privy",
+          isVerified: true,
+        });
+        await user.save();
+      }
+    }
+
+    const token = generateToken({ id: (user._id as any).toString(), email: user.email });
+
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    res.status(200).json({
+      user: {
+        id: (user._id as any).toString(),
+        email: user.email,
+        isVerified: user.isVerified,
+        createdAt: user.createdAt,
+      },
+      token,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to authenticate with Privy" });
   }
 });
 

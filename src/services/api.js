@@ -104,6 +104,17 @@ export async function googleLogin({ id_token }) {
   return data.user;
 }
 
+export async function privyLogin({ access_token }) {
+  const data = await request("/auth/privy", {
+    method: "POST",
+    body: JSON.stringify({ access_token }),
+  });
+  if (data.token) {
+    setToken(data.token);
+  }
+  return data.user;
+}
+
 export async function logout() {
   setToken(null);
   try {
