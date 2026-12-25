@@ -52,10 +52,14 @@ async function request(endpoint, options = {}) {
   return data;
 }
 
-export async function verifyOtp({ email, otp }) {
-  const data = await request("/auth/verify-otp", {
+// --- Auth ---------------------------------------------------------------
+export async function register({ access_token, email, password }) {
+  const payload = { access_token };
+  if (email) payload.email = email;
+  if (password) payload.password = password;
+  const data = await request("/auth/register", {
     method: "POST",
-    body: JSON.stringify({ email, otp }),
+    body: JSON.stringify(payload),
   });
   if (data.token) {
     setToken(data.token);
@@ -63,22 +67,8 @@ export async function verifyOtp({ email, otp }) {
   return data.user;
 }
 
-export async function resendOtp({ email }) {
-  return request("/auth/resend-otp", {
-    method: "POST",
-    body: JSON.stringify({ email }),
-  });
-}
-
-// --- Auth ---------------------------------------------------------------
-export async function register({ email, password }) {
-  const data = await request("/auth/register", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-  if (data.token) {
-    setToken(data.token);
-  }
+export async function getMe() {
+  const data = await request("/auth/me");
   return data.user;
 }
 

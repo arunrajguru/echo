@@ -10,6 +10,7 @@ import { ConversationExample } from "../src/models/ConversationExample.js";
 import { VoiceProfile } from "../src/models/VoiceProfile.js";
 import { ChatSession } from "../src/models/ChatSession.js";
 import { globalVectorStore } from "../src/services/vectorStore/LocalVectorStore.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 let userAToken = "";
 let userBToken = "";
@@ -25,17 +26,19 @@ beforeAll(async () => {
   await VoiceProfile.deleteMany({});
   await ChatSession.deleteMany({});
 
-  // Register User A
-  const resA = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "usera@example.com", password: "password123" });
-  userAToken = resA.body.token;
+  // Create verified User A fixture
+  const userA = await createTestAuthUser({
+    email: "usera@example.com",
+    password: "password123",
+  });
+  userAToken = userA.token;
 
-  // Register User B
-  const resB = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "userb@example.com", password: "password123" });
-  userBToken = resB.body.token;
+  // Create verified User B fixture
+  const userB = await createTestAuthUser({
+    email: "userb@example.com",
+    password: "password123",
+  });
+  userBToken = userB.token;
 
   // Create persona for User A
   const createRes = await request(app)
@@ -74,7 +77,7 @@ beforeAll(async () => {
 
   const cs = new ChatSession({
     personaId: personaAId,
-    userId: resA.body.user.id,
+    userId: userA.id,
     messages: [{ role: "user", text: "Hi Dad", createdAt: new Date() }],
   });
   await cs.save();

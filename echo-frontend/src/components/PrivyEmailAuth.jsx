@@ -1,13 +1,14 @@
 import { useState, useRef } from "react";
 import { useLoginWithEmail, usePrivy } from "@privy-io/react-auth";
-import { ChevronLeft, LogIn, Mail } from "lucide-react";
+import { ChevronLeft, LogIn, Mail, UserPlus } from "lucide-react";
 import { PrimaryButton, GhostButton } from "./shared/Basics.jsx";
 import * as api from "../services/api.js";
 
 const inputClass =
   "echo-focus w-full mb-5 bg-transparent border rounded-lg px-4 py-3 text-sm";
 
-export function PrivyEmailAuth({ onBack, onAuthenticated }) {
+export function PrivyEmailAuth({ intent = "login", onBack, onAuthenticated }) {
+  const isRegister = intent === "register";
   const [step, setStep] = useState("email"); // "email" | "code"
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -38,7 +39,11 @@ export function PrivyEmailAuth({ onBack, onAuthenticated }) {
         );
       }
 
-      const user = await api.privyLogin({ access_token: accessToken });
+      const normalizedEmail = email.trim().toLowerCase();
+      const user = isRegister
+        ? await api.register({ access_token: accessToken, email: normalizedEmail })
+        : await api.privyLogin({ access_token: accessToken });
+
       onAuthenticated(user);
     } catch (err) {
       setError(err.message || "Failed to verify Privy session with ECHO.");
@@ -198,9 +203,13 @@ export function PrivyEmailAuth({ onBack, onAuthenticated }) {
             <PrimaryButton
               type="submit"
               disabled={submitting || code.length !== 6}
-              icon={LogIn}
+              icon={isRegister ? UserPlus : LogIn}
             >
-              {submitting ? "Verifying…" : "Verify & Continue"}
+              {submitting
+                ? "Verifying…"
+                : isRegister
+                ? "Verify & Create"
+                : "Verify & Continue"}
             </PrimaryButton>
           </div>
         </form>
@@ -225,9 +234,13 @@ export function PrivyEmailAuth({ onBack, onAuthenticated }) {
 
   return (
     <div className="max-w-sm mx-auto md:mx-0">
-      <h2 className="echo-serif text-3xl mb-2">Sign in with Email</h2>
+      <h2 className="echo-serif text-3xl mb-2">
+        {isRegister ? "Create your account" : "Sign in with Email"}
+      </h2>
       <p className="text-sm mb-8" style={{ color: "var(--ink-dim)" }}>
-        We'll send a one-time verification code via Privy. No password required.
+        {isRegister
+          ? "Your Echoes are private to your account only. We'll verify your email with a one-time code."
+          : "We'll send a one-time verification code to your email. No password required."}
       </p>
 
       <form onSubmit={handleSendCode}>

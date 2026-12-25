@@ -12,6 +12,7 @@ import { VoiceProfile } from "../src/models/VoiceProfile.js";
 import { ChatSession } from "../src/models/ChatSession.js";
 import { globalLLMService, GroqLLMProvider } from "../src/services/llm/index.js";
 import { globalVoiceService, ElevenLabsVoiceService, LocalVoiceService } from "../src/services/voice/voiceFactory.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 describe("ECHO — Real End-to-End Persona Learning & Dynamic Conversation Generation (18-Point Verification)", () => {
   let token: string;
@@ -28,13 +29,13 @@ describe("ECHO — Real End-to-End Persona Learning & Dynamic Conversation Gener
     await VoiceProfile.deleteMany({});
     await ChatSession.deleteMany({});
 
-    // Register User
-    const regRes = await request(app).post("/api/auth/register").send({
+    // Create verified test user fixture
+    const authUser = await createTestAuthUser({
       email: `e2e_real_${Date.now()}@example.com`,
       password: "Password123!",
       name: "ECHO Tester",
     });
-    token = regRes.body.token;
+    token = authUser.token;
 
     // 1. Dad Persona & Upload
     const dadRes = await request(app)

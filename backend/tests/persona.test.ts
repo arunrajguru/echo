@@ -5,6 +5,7 @@ import { connectDatabase, disconnectDatabase } from "../src/config/database.js";
 import { User } from "../src/models/User.js";
 import { Persona } from "../src/models/Persona.js";
 import { ConversationMessage } from "../src/models/ConversationMessage.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 let token = "";
 let userId = "";
@@ -23,12 +24,12 @@ beforeAll(async () => {
   await Persona.deleteMany({});
   await ConversationMessage.deleteMany({});
 
-  const regRes = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "persona_test@example.com", password: "password123" });
-
-  token = regRes.body.token;
-  userId = regRes.body.user.id;
+  const authUser = await createTestAuthUser({
+    email: "persona_test@example.com",
+    password: "password123",
+  });
+  token = authUser.token;
+  userId = authUser.id;
 });
 
 afterAll(async () => {

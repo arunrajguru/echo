@@ -7,6 +7,7 @@ import { Memory } from "../src/models/Memory.js";
 import { ConversationMessage } from "../src/models/ConversationMessage.js";
 import { ConversationExample } from "../src/models/ConversationExample.js";
 import { ChatSession } from "../src/models/ChatSession.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 describe("ECHO — Text Persona Learning & Response Training Full Verification", () => {
   let token: string;
@@ -21,13 +22,13 @@ describe("ECHO — Text Persona Learning & Response Training Full Verification",
     await ConversationExample.deleteMany({});
     await ChatSession.deleteMany({});
 
-    // Register test user
-    const authRes = await request(app).post("/api/auth/register").send({
+    // Create verified test user fixture
+    const authUser = await createTestAuthUser({
       email: `text_train_${Date.now()}@example.com`,
       password: "Password123!",
       name: "Tester",
     });
-    token = authRes.body.token;
+    token = authUser.token;
   });
 
   afterAll(async () => {

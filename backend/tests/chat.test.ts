@@ -8,6 +8,7 @@ import { Memory } from "../src/models/Memory.js";
 import { ConversationMessage } from "../src/models/ConversationMessage.js";
 import { ChatSession } from "../src/models/ChatSession.js";
 import { globalRAGService } from "../src/services/ragService.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 let token = "";
 let personaId = "";
@@ -20,11 +21,11 @@ beforeAll(async () => {
   await ConversationMessage.deleteMany({});
   await ChatSession.deleteMany({});
 
-  const regRes = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "chat_test@example.com", password: "password123" });
-
-  token = regRes.body.token;
+  const authUser = await createTestAuthUser({
+    email: "chat_test@example.com",
+    password: "password123",
+  });
+  token = authUser.token;
 
   const createRes = await request(app)
     .post("/api/personas")

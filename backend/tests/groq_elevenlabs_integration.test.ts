@@ -14,6 +14,7 @@ import { ElevenLabsVoiceService } from "../src/services/voice/ElevenLabsVoiceSer
 import { globalLLMService } from "../src/services/llm/index.js";
 import { globalVoiceService, LocalVoiceService } from "../src/services/voice/voiceFactory.js";
 import { buildSystemPrompt } from "../src/services/llm/promptTemplates.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 describe("ECHO — Groq Text Generation & ElevenLabs Voice Integration Test Suite (16 Acceptance Tests)", () => {
   let token: string;
@@ -30,13 +31,13 @@ describe("ECHO — Groq Text Generation & ElevenLabs Voice Integration Test Suit
     await VoiceProfile.deleteMany({});
     await ChatSession.deleteMany({});
 
-    // Register test user
-    const authRes = await request(app).post("/api/auth/register").send({
+    // Create verified test user fixture
+    const authUser = await createTestAuthUser({
       email: `groq_eleven_${Date.now()}@example.com`,
       password: "Password123!",
       name: "Tester",
     });
-    token = authRes.body.token;
+    token = authUser.token;
 
     // 1. Dad Persona & Chat
     const dadRes = await request(app)

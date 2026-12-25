@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import request from "supertest";
 import path from "path";
 import fs from "fs";
@@ -10,6 +10,7 @@ import { Memory } from "../src/models/Memory.js";
 import { ConversationMessage } from "../src/models/ConversationMessage.js";
 import { VoiceProfile } from "../src/models/VoiceProfile.js";
 import { ChatSession } from "../src/models/ChatSession.js";
+import * as privyAuthService from "../src/services/privyAuthService.js";
 
 const sampleWhatsAppChat = `[12/04/19, 10:14:02] Dad: So what broke this week?
 [12/04/19, 10:15:20] Me: Nothing yet! Going to Goa next month.
@@ -22,9 +23,20 @@ const sampleWhatsAppChat = `[12/04/19, 10:14:02] Dad: So what broke this week?
 let token = "";
 let userId = "";
 let personaId = "";
+const originalPrivyAppId = process.env.PRIVY_APP_ID;
+const originalPrivyAppSecret = process.env.PRIVY_APP_SECRET;
+let verifySpy: any;
 
 beforeAll(async () => {
   await connectDatabase();
+  process.env.PRIVY_APP_ID = "test-privy-app-id";
+  process.env.PRIVY_APP_SECRET = "test-privy-app-secret";
+  verifySpy = vi
+    .spyOn(privyAuthService, "verifyPrivyAccessToken")
+    .mockResolvedValue({
+      privyUserId: "did:privy:acceptance-user",
+      email: "acceptance_user@example.com",
+    });
   await User.deleteMany({});
   await Persona.deleteMany({});
   await Memory.deleteMany({});
@@ -34,6 +46,17 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (verifySpy) verifySpy.mockRestore();
+  if (originalPrivyAppId !== undefined) {
+    process.env.PRIVY_APP_ID = originalPrivyAppId;
+  } else {
+    delete process.env.PRIVY_APP_ID;
+  }
+  if (originalPrivyAppSecret !== undefined) {
+    process.env.PRIVY_APP_SECRET = originalPrivyAppSecret;
+  } else {
+    delete process.env.PRIVY_APP_SECRET;
+  }
   await User.deleteMany({});
   await Persona.deleteMany({});
   await Memory.deleteMany({});
@@ -47,7 +70,11 @@ describe("Full 27-Step End-to-End Acceptance Pass", () => {
   it("Step 1-2: Register & Login", async () => {
     const regRes = await request(app)
       .post("/api/auth/register")
-      .send({ email: "acceptance_user@example.com", password: "password123" });
+      .send({
+        access_token: "mock-privy-acceptance-token",
+        email: "acceptance_user@example.com",
+        password: "password123",
+      });
 
     expect(regRes.status).toBe(201);
     token = regRes.body.token;

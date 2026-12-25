@@ -6,6 +6,7 @@ import { User } from "../src/models/User.js";
 import { Persona } from "../src/models/Persona.js";
 import { ConversationMessage } from "../src/models/ConversationMessage.js";
 import { Memory } from "../src/models/Memory.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 let token = "";
 let personaId = "";
@@ -25,11 +26,11 @@ beforeAll(async () => {
   await ConversationMessage.deleteMany({});
   await Memory.deleteMany({});
 
-  const regRes = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "analysis_test@example.com", password: "password123" });
-
-  token = regRes.body.token;
+  const authUser = await createTestAuthUser({
+    email: "analysis_test@example.com",
+    password: "password123",
+  });
+  token = authUser.token;
 
   const createRes = await request(app)
     .post("/api/personas")

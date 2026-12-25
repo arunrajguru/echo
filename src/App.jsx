@@ -37,11 +37,37 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    api
+      .getMe()
+      .then((me) => {
+        if (!cancelled && me) {
+          setUser(me);
+          try {
+            localStorage.setItem("echo_user", JSON.stringify(me));
+          } catch {}
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          try {
+            localStorage.removeItem("echo_user");
+            localStorage.removeItem("echo_token");
+          } catch {}
+          setUser(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     fetchPersonas();
   }, [fetchPersonas, user]);
 
   const requireAuthThen = (nextScreen) => {
-    if (user && localStorage.getItem("echo_token")) {
+    if (user) {
       setScreen(nextScreen);
     } else {
       setScreen("auth");

@@ -1,13 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import request from "supertest";
-import bcrypt from "bcryptjs";
 import app from "../src/app.js";
 import { connectDatabase, disconnectDatabase } from "../src/config/database.js";
 import { User } from "../src/models/User.js";
+import * as privyAuthService from "../src/services/privyAuthService.js";
+
+const TEST_PRIVY_APP_ID = "test-privy-app-id";
+const TEST_PRIVY_APP_SECRET = "test-privy-app-secret";
 
 beforeAll(async () => {
   await connectDatabase();
-  await User.deleteMany({});
 });
 
 afterAll(async () => {
@@ -15,101 +17,210 @@ afterAll(async () => {
   await disconnectDatabase();
 });
 
-describe("Auth API", () => {
-  const testUser = {
-    email: "testuser@example.com",
+describe("Auth API (Password Login, Privy Registration, Session & Logout)", () => {
+  const existingLocalUser = {
+    email: "existinglocal@example.com",
     password: "password123",
   };
+  const originalAppId = process.env.PRIVY_APP_ID;
+  const originalAppSecret = process.env.PRIVY_APP_SECRET;
+  let verifySpy: any;
 
-  it("should register a new user successfully without issuing token or cookie", async () => {
-    const res = await request(app)
-      .post("/api/auth/register")
-      .send(testUser);
+  beforeAll(async () => {
+    process.env.PRIVY_APP_ID = TEST_PRIVY_APP_ID;
+    process.env.PRIVY_APP_SECRET = TEST_PRIVY_APP_SECRET;
 
-    expect(res.status).toBe(201);
-    expect(res.body.user).toBeDefined();
-    expect(res.body.user.email).toBe(testUser.email);
-    expect(res.body.user.isVerified).toBe(false);
-    expect(res.body.token).toBeUndefined();
-    expect(res.headers["set-cookie"]).toBeUndefined();
+    verifySpy = vi
+      .spyOn(privyAuthService, "verifyPrivyAccessToken")
+      .mockImplementation(async (token: string) => {
+        if (token === "valid-register-token") {
+          return {
+            privyUserId: "did:privy:reg-user-1",
+            email: "newprivyreg@example.com",
+          };
+        }
+        if (token === "valid-duplicate-email-token") {
+          return {
+            privyUserId: "did:privy:dup-user-1",
+            email: existingLocalUser.email,
+          };
+        }
+        throw new privyAuthService.PrivyVerificationError(
+          "Invalid or expired Privy access token",
+          401
+        );
+      });
   });
 
-  it("should not allow duplicate registration with the same email", async () => {
+  beforeEach(async () => {
+    await User.deleteMany({});
+    process.env.PRIVY_APP_ID = TEST_PRIVY_APP_ID;
+    process.env.PRIVY_APP_SECRET = TEST_PRIVY_APP_SECRET;
+
+    await new User({
+      email: existingLocalUser.email,
+      password: existingLocalUser.password,
+      authProvider: "local",
+      isVerified: true,
+    }).save();
+  });
+
+  afterAll(async () => {
+    if (verifySpy) verifySpy.mockRestore();
+    if (originalAppId !== undefined) {
+      process.env.PRIVY_APP_ID = originalAppId;
+    } else {
+      delete process.env.PRIVY_APP_ID;
+    }
+    if (originalAppSecret !== undefined) {
+      process.env.PRIVY_APP_SECRET = originalAppSecret;
+    } else {
+      delete process.env.PRIVY_APP_SECRET;
+    }
+  });
+
+  it("should reject password-only registration without a Privy access token", async () => {
     const res = await request(app)
       .post("/api/auth/register")
-      .send(testUser);
+      .send({ email: "unverified@example.com", password: "password123" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain("access_token");
+    expect(await User.findOne({ email: "unverified@example.com" })).toBeNull();
+  });
+
+  it("should confirm legacy Resend OTP endpoints are removed", async () => {
+    const verifyRes = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({ email: existingLocalUser.email, otp: "123456" });
+    expect(verifyRes.status).toBe(404);
+
+    const resendRes = await request(app)
+      .post("/api/auth/resend-otp")
+      .send({ email: existingLocalUser.email });
+    expect(resendRes.status).toBe(404);
+  });
+
+  it("should register a new user using Privy Email OTP identity and issue JWT + HttpOnly cookie", async () => {
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({
+        access_token: "valid-register-token",
+        email: "newprivyreg@example.com",
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.user.email).toBe("newprivyreg@example.com");
+    expect(res.body.user.isVerified).toBe(true);
+    expect(res.body.token).toBeDefined();
+    expect(res.headers["set-cookie"]).toBeDefined();
+    expect(res.headers["set-cookie"][0]).toContain("token=");
+    expect(res.headers["set-cookie"][0]).toContain("HttpOnly");
+
+    const userInDb = await User.findOne({ email: "newprivyreg@example.com" });
+    expect(userInDb?.authProvider).toBe("privy");
+    expect(userInDb?.privyId).toBe("did:privy:reg-user-1");
+  });
+
+  it("should reject duplicate registration with an existing verified email", async () => {
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ access_token: "valid-duplicate-email-token" });
 
     expect(res.status).toBe(409);
     expect(res.body.error).toContain("already exists");
   });
 
-  it("should reject invalid email or short password", async () => {
+  it("should reject registration when supplied email does not match verified Privy email", async () => {
     const res = await request(app)
       .post("/api/auth/register")
-      .send({ email: "invalid-email", password: "short" });
+      .send({
+        access_token: "valid-register-token",
+        email: "spoofed@example.com",
+      });
 
     expect(res.status).toBe(400);
+    expect(res.body.error).toContain("does not match");
   });
 
-  it("should allow login for valid credentials directly without OTP requirement", async () => {
+  it("should preserve password login for existing local users", async () => {
     const res = await request(app)
       .post("/api/auth/login")
-      .send(testUser);
+      .send(existingLocalUser);
 
     expect(res.status).toBe(200);
     expect(res.body.token).toBeDefined();
-    expect(res.body.user).toBeDefined();
+    expect(res.body.user.email).toBe(existingLocalUser.email);
     expect(res.headers["set-cookie"]).toBeDefined();
+    expect(res.headers["set-cookie"][0]).toContain("HttpOnly");
   });
 
   it("should reject invalid login credentials", async () => {
     const res = await request(app)
       .post("/api/auth/login")
-      .send({ email: testUser.email, password: "wrongpassword" });
+      .send({ email: existingLocalUser.email, password: "wrongpassword" });
 
     expect(res.status).toBe(401);
   });
 
-  it("should access /api/auth/me with valid Bearer token after verification", async () => {
-    // Set a known OTP hash for the test user to test actual /verify-otp endpoint flow
-    const testOtp = "123456";
-    const userInDb = await User.findOne({ email: testUser.email });
-    if (userInDb) {
-      userInDb.otpHash = await bcrypt.hash(testOtp, 10);
-      userInDb.otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
-      await userInDb.save();
-    }
-
-    // Verify OTP through /api/auth/verify-otp endpoint
-    const verifyRes = await request(app)
-      .post("/api/auth/verify-otp")
-      .send({ email: testUser.email, otp: testOtp });
-
-    expect(verifyRes.status).toBe(200);
-    expect(verifyRes.body.token).toBeDefined();
-
-    const token = verifyRes.body.token;
-
-    // Verify authenticated access to /api/auth/me
-    const meRes = await request(app)
-      .get("/api/auth/me")
-      .set("Authorization", `Bearer ${token}`);
-
-    expect(meRes.status).toBe(200);
-    expect(meRes.body.user.email).toBe(testUser.email);
-
-    // Verify verified user can now also log in successfully
-    const loginRes = await request(app)
+  it("should persist session via Bearer token and HTTP-only cookie, and clear cookie on logout", async () => {
+    const agent = request.agent(app);
+    const loginRes = await agent
       .post("/api/auth/login")
-      .send(testUser);
+      .send(existingLocalUser);
 
     expect(loginRes.status).toBe(200);
-    expect(loginRes.body.token).toBeDefined();
+    const token = loginRes.body.token;
+    const rawCookie = loginRes.headers["set-cookie"][0].split(";")[0];
+
+    // 1. Session works with Bearer token
+    const meBearer = await request(app)
+      .get("/api/auth/me")
+      .set("Authorization", `Bearer ${token}`);
+    expect(meBearer.status).toBe(200);
+    expect(meBearer.body.user.email).toBe(existingLocalUser.email);
+
+    // 2. Session persists with HTTP-only cookie alone
+    const meCookie = await request(app)
+      .get("/api/auth/me")
+      .set("Cookie", [rawCookie]);
+    expect(meCookie.status).toBe(200);
+    expect(meCookie.body.user.email).toBe(existingLocalUser.email);
+
+    // 3. Logout clears cookie
+    const logoutRes = await request(app)
+      .post("/api/auth/logout")
+      .set("Cookie", [rawCookie]);
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers["set-cookie"]).toBeDefined();
+    expect(logoutRes.headers["set-cookie"][0]).toContain("token=;");
   });
 
-  it("should reject /api/auth/me without token", async () => {
+  it("should reject /api/auth/me without token or cookie", async () => {
     const res = await request(app).get("/api/auth/me");
     expect(res.status).toBe(401);
+  });
+
+  it("should reject /api/auth/me with invalid token", async () => {
+    const res = await request(app)
+      .get("/api/auth/me")
+      .set("Authorization", "Bearer invalid.jwt.token");
+    expect(res.status).toBe(401);
+  });
+
+  it("should strip legacy otpHash/otpExpiresAt fields from JSON responses", async () => {
+    const userInDb = await User.findOne({ email: existingLocalUser.email });
+    expect(userInDb).toBeTruthy();
+    await User.collection.updateOne(
+      { _id: userInDb!._id },
+      { $set: { otpHash: "legacy-hash", otpExpiresAt: new Date() } }
+    );
+
+    const reloaded = await User.findById(userInDb!._id);
+    const json = reloaded!.toJSON();
+    expect((json as any).otpHash).toBeUndefined();
+    expect((json as any).otpExpiresAt).toBeUndefined();
+    expect((json as any).password).toBeUndefined();
   });
 });
 
@@ -135,13 +246,23 @@ describe("Google OAuth API", () => {
         return {
           getPayload: () => ({
             sub: "google-sub-99999",
-            email: "testuser@example.com",
+            email: "existinglocal@example.com",
             name: "Conflict User",
           }),
         } as any;
       }
       throw new Error("Invalid token signature");
     });
+  });
+
+  beforeEach(async () => {
+    await User.deleteMany({});
+    await new User({
+      email: "existinglocal@example.com",
+      password: "password123",
+      authProvider: "local",
+      isVerified: true,
+    }).save();
   });
 
   afterAll(() => {
@@ -154,10 +275,7 @@ describe("Google OAuth API", () => {
   });
 
   it("1. should reject missing id_token with 400", async () => {
-    const res = await request(app)
-      .post("/api/auth/google")
-      .send({});
-
+    const res = await request(app).post("/api/auth/google").send({});
     expect(res.status).toBe(400);
   });
 
@@ -170,51 +288,29 @@ describe("Google OAuth API", () => {
     expect(res.body.error).toContain("Invalid Google token");
   });
 
-  it("3. should create new Google user on valid Google token", async () => {
+  it("3. should create new Google user, verify, issue JWT and HttpOnly cookie", async () => {
     const res = await request(app)
       .post("/api/auth/google")
       .send({ id_token: "valid-new-token" });
 
     expect(res.status).toBe(200);
-    expect(res.body.user).toBeDefined();
     expect(res.body.user.email).toBe("newgoogleuser@example.com");
+    expect(res.body.token).toBeDefined();
+    expect(res.headers["set-cookie"]).toBeDefined();
+    expect(res.headers["set-cookie"][0]).toContain("HttpOnly");
 
-    const userInDb = await User.findOne({ email: "newgoogleuser@example.com" });
-    expect(userInDb).toBeDefined();
-  });
-
-  it("4. new Google user should have isVerified: true", async () => {
     const userInDb = await User.findOne({ email: "newgoogleuser@example.com" });
     expect(userInDb?.isVerified).toBe(true);
-  });
-
-  it("5. new Google user should have authProvider: 'google'", async () => {
-    const userInDb = await User.findOne({ email: "newgoogleuser@example.com" });
     expect(userInDb?.authProvider).toBe("google");
     expect(userInDb?.googleId).toBe("google-sub-12345");
   });
 
-  it("6. successful Google login should return JWT", async () => {
-    const res = await request(app)
+  it("4. existing Google user can log in without duplicating user", async () => {
+    await request(app)
       .post("/api/auth/google")
       .send({ id_token: "valid-new-token" });
-
-    expect(res.status).toBe(200);
-    expect(res.body.token).toBeDefined();
-  });
-
-  it("7. successful Google login should set auth cookie", async () => {
-    const res = await request(app)
-      .post("/api/auth/google")
-      .send({ id_token: "valid-new-token" });
-
-    expect(res.headers["set-cookie"]).toBeDefined();
-    expect(res.headers["set-cookie"][0]).toContain("token=");
-    expect(res.headers["set-cookie"][0]).toContain("HttpOnly");
-  });
-
-  it("8. existing Google user can log in without duplicating user", async () => {
     const countBefore = await User.countDocuments({ email: "newgoogleuser@example.com" });
+
     const res = await request(app)
       .post("/api/auth/google")
       .send({ id_token: "valid-existing-token" });
@@ -225,10 +321,7 @@ describe("Google OAuth API", () => {
     expect(countAfter).toBe(countBefore);
   });
 
-  it("9. existing local account with same email should not be silently overwritten", async () => {
-    const localUserBefore = await User.findOne({ email: "testuser@example.com" });
-    expect(localUserBefore?.authProvider).toBe("local");
-
+  it("5. existing local account with same email should not be silently overwritten", async () => {
     const res = await request(app)
       .post("/api/auth/google")
       .send({ id_token: "conflict-local-token" });
@@ -236,12 +329,12 @@ describe("Google OAuth API", () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toContain("already exists using password authentication");
 
-    const localUserAfter = await User.findOne({ email: "testuser@example.com" });
+    const localUserAfter = await User.findOne({ email: "existinglocal@example.com" });
     expect(localUserAfter?.authProvider).toBe("local");
     expect(localUserAfter?.googleId).toBeUndefined();
   });
 
-  it("10. missing GOOGLE_CLIENT_ID should fail safely with 500", async () => {
+  it("6. missing GOOGLE_CLIENT_ID should fail safely with 500", async () => {
     delete process.env.GOOGLE_CLIENT_ID;
     const res = await request(app)
       .post("/api/auth/google")
@@ -252,4 +345,3 @@ describe("Google OAuth API", () => {
     process.env.GOOGLE_CLIENT_ID = "test-google-client-id.apps.googleusercontent.com";
   });
 });
-

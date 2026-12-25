@@ -248,4 +248,38 @@ describe("Privy Email OTP Backend Auth API", () => {
     expect(unchanged?.privyId).toBeUndefined();
     expect(unchanged?.isVerified).toBe(false);
   });
+
+  it("9. Privy registration sets optional password and supports both Privy OTP and password login without duplicating accounts", async () => {
+    verifySpy.mockImplementationOnce(async () => ({
+      privyUserId: "did:privy:both-methods-1",
+      email: "bothmethods@example.com",
+    }));
+
+    const regRes = await request(app).post("/api/auth/register").send({
+      access_token: "valid-both-methods",
+      password: "strongpassword123",
+    });
+    expect(regRes.status).toBe(201);
+    expect(regRes.body.token).toBeDefined();
+
+    // Password login works
+    const pwRes = await request(app).post("/api/auth/login").send({
+      email: "bothmethods@example.com",
+      password: "strongpassword123",
+    });
+    expect(pwRes.status).toBe(200);
+    expect(pwRes.body.user.id).toBe(regRes.body.user.id);
+
+    // Privy OTP login returns exact same user (no duplicate)
+    verifySpy.mockImplementationOnce(async () => ({
+      privyUserId: "did:privy:both-methods-1",
+      email: "bothmethods@example.com",
+    }));
+    const privyRes = await request(app)
+      .post("/api/auth/privy")
+      .send({ access_token: "valid-both-methods" });
+    expect(privyRes.status).toBe(200);
+    expect(privyRes.body.user.id).toBe(regRes.body.user.id);
+    expect(await User.countDocuments({ email: "bothmethods@example.com" })).toBe(1);
+  });
 });

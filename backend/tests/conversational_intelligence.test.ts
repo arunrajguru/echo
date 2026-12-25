@@ -9,6 +9,7 @@ import { ConversationMessage } from "../src/models/ConversationMessage.js";
 import { ConversationExample } from "../src/models/ConversationExample.js";
 import { VoiceProfile } from "../src/models/VoiceProfile.js";
 import { ChatSession } from "../src/models/ChatSession.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 const dadChat = `[12/04/19, 10:14:02] Me: kaisa hai?
 [12/04/19, 10:14:05] Dad: All good beta! So what broke this week? 😂
@@ -43,10 +44,11 @@ beforeAll(async () => {
   await VoiceProfile.deleteMany({});
   await ChatSession.deleteMany({});
 
-  const regRes = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "intelligence_test@example.com", password: "password123" });
-  token = regRes.body.token;
+  const authUser = await createTestAuthUser({
+    email: "intelligence_test@example.com",
+    password: "password123",
+  });
+  token = authUser.token;
 });
 
 afterAll(async () => {

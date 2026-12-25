@@ -13,6 +13,7 @@ import { ChatSession } from "../src/models/ChatSession.js";
 import { globalLLMService, GroqLLMProvider } from "../src/services/llm/index.js";
 import { ElevenLabsVoiceService } from "../src/services/voice/ElevenLabsVoiceService.js";
 import { globalVoiceService } from "../src/services/voice/voiceFactory.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 describe("ECHO — Complete Voice Mode & Text/Voice Continuity E2E Test Suite", () => {
   let token = "";
@@ -39,11 +40,12 @@ describe("ECHO — Complete Voice Mode & Text/Voice Continuity E2E Test Suite", 
     await ConversationMessage.deleteMany({});
     await ChatSession.deleteMany({});
 
-    // 1. Register User
-    const regRes = await request(app)
-      .post("/api/auth/register")
-      .send({ email: "voicemode_test@example.com", password: "Password123!" });
-    token = regRes.body.token;
+    // 1. Create verified test user fixture
+    const authUser = await createTestAuthUser({
+      email: "voicemode_test@example.com",
+      password: "Password123!",
+    });
+    token = authUser.token;
 
     // 2. Create Persona: Rahul
     const rahulRes = await request(app)

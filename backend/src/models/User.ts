@@ -9,8 +9,6 @@ export interface IUser extends Document {
   privyId?: string;
   name?: string;
   isVerified: boolean;
-  otpHash?: string;
-  otpExpiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidate: string): Promise<boolean>;
@@ -55,12 +53,6 @@ const UserSchema = new Schema<IUser>(
     isVerified: {
       type: Boolean,
       default: false,
-    },
-    otpHash: {
-      type: String,
-    },
-    otpExpiresAt: {
-      type: Date,
     },
   },
   {

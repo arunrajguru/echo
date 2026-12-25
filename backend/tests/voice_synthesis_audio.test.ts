@@ -7,6 +7,7 @@ import { connectDatabase, disconnectDatabase } from "../src/config/database.js";
 import { User } from "../src/models/User.js";
 import { Persona } from "../src/models/Persona.js";
 import { VoiceProfile } from "../src/models/VoiceProfile.js";
+import { createTestAuthUser } from "./helpers/testAuth.js";
 
 let token = "";
 let personaId = "";
@@ -17,10 +18,11 @@ beforeAll(async () => {
   await Persona.deleteMany({});
   await VoiceProfile.deleteMany({});
 
-  const regRes = await request(app)
-    .post("/api/auth/register")
-    .send({ email: "voice_audio_test@example.com", password: "password123" });
-  token = regRes.body.token;
+  const authUser = await createTestAuthUser({
+    email: "voice_audio_test@example.com",
+    password: "password123",
+  });
+  token = authUser.token;
 
   const createRes = await request(app)
     .post("/api/personas")
